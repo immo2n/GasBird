@@ -1,45 +1,12 @@
 #include "wifi.h"
 #include "config.h"
 
-bool connectWiFi(String ssid, String password)
+void connectWiFi(String ssid, String password)
 {
     WiFi.mode(WIFI_STA);
     WiFi.disconnect(true);
     delay(100);
-
     WiFi.begin(ssid.c_str(), password.c_str());
-
-    const unsigned long CONNECT_TIMEOUT = WIFI_CONNECT_TIMEOUT_MS;
-    const unsigned long OBSERVATION_WINDOW = WIFI_STABILITY_OBSERVATION_WINDOW;
-
-    unsigned long start = millis();
-
-    while (millis() - start < CONNECT_TIMEOUT)
-    {
-        if (WiFi.status() == WL_CONNECTED)
-        {
-            // Stability observation window
-            unsigned long observeStart = millis();
-
-            while (millis() - observeStart < OBSERVATION_WINDOW)
-            {
-                if (WiFi.status() != WL_CONNECTED)
-                {
-                    WiFi.disconnect(true);
-                    return false;
-                }
-
-                delay(50);
-            }
-
-            return WiFi.status() == WL_CONNECTED;
-        }
-
-        delay(50);
-    }
-
-    WiFi.disconnect(true);
-    return false;
 }
 
 bool parseWiFiCommand(String cmd, String &ssid, String &password)

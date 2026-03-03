@@ -11,6 +11,6 @@ void setupHostname(Preferences &prefs);
 String getHostname(Preferences &prefs);
 bool setHostname(Preferences &prefs, String newHostname);
 
-bool connectWiFi(String ssid, String password);
+void connectWiFi(String ssid, String password);
 
 #endif

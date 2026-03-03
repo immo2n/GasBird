@@ -10,15 +10,15 @@
 #define FIRMWARE_VERSION "1.0.0"
 #define BLUETOOTH_DEVICE_NAME "GasBird"
 #define DEVICE_TAG "gasbird-test-device"
-#define GASBIRD_API "https://gas-bird.vercel.app/api/iot-data"
+#define GASBIRD_API "https://gasbird.vercel.app/api/iot-data"
 #define API_TIMEOUT 5000
+#define API_UPDATE_INTERVAL 30000 // 30 Seconds
 
 // Serial Configuration
 #define SERIAL_BAUD_RATE 115200
 
-// Watchdog
-#define SUPERVISOR_NETWORK_CHECK_INTERVAL 30000
-#define SUPERVISOR_HEARTBEAT_TIMEOUT 120000
+// OLED
+#define DISPLAY_DELAY_MS 30 // Around 33FPS
 
 // Network Hostname Configuration
 #define DEFAULT_HOSTNAME "GasBird"
@@ -26,7 +26,7 @@
 #define MAX_HOSTNAME_LENGTH 32
 #define MIN_HOSTNAME_LENGTH 1
 #define WIFI_CONNECT_TIMEOUT_MS 15000
-#define WIFI_STABILITY_OBSERVATION_WINDOW 2000
+#define WIFI_TIMEOUT 5000 // Max 5 second wait to connect
 
 // Preferences Configuration
 #define PREFS_NAMESPACE "gas_alarm"
@@ -35,11 +35,10 @@
 #define WIFI_HAS_CREDS_KEY "has_wifi"
 
 // WiFi Configuration
-#define WIFI_CONNECTION_TIMEOUT 15000    // 15 seconds
+#define WIFI_CONNECTION_TIMEOUT 15000
 
 // System Timing
-#define STATUS_UPDATE_INTERVAL 30000     // 30 seconds
-#define MAIN_LOOP_DELAY 100              // 100 ms
+#define MAIN_LOOP_DELAY 1000 // Production grade delay based on the sensor
 
 // Bluetooth Command Parsing
 #define HOSTNAME_CMD_PREFIX "hostname "

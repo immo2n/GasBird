@@ -7,16 +7,20 @@
 #include "wifi/wifi.h"
 #include "bluetooth/bluetooth.h"
 #include "bluetooth/parser.h"
+#include "utils/utils.h"
 
 #include "sender/iot_sender.h"
 #include "display/oled.h"
 #include "display/driver/text.h"
+#include "display/ui/ui.h"
+#include "pins/pins.h"
 
 /* System setup*/
 BluetoothSerial SerialBT;
 BTParser btParser;
 Preferences prefs;
 
+/* ENUMS */
 enum State
 {
     INIT,
@@ -25,93 +29,314 @@ enum State
     OPERATIONAL,
     ERROR
 };
+enum class UiVariable
+{
+    Bluetooth,
+    Wifi
+};
+/* ENUMS */
+
+/* System setup*/
+
+/** PINS */
+#define RESET_TRIGGER_PIN 13
+/** PINS */
 
 State currentState = INIT;
 
-unsigned long lastCheck = 0;
+static unsigned long lastCloudSync = 0;
+static unsigned long lastCloudSyncSuccess = -1;
 
 void handleBluetooth();
 void handleOperational();
-void bootstrapNetwork();
-/* System setup*/
+bool bootstrapNetwork();
+bool startBluetoothOnBootstrap();
+void setUiVariable(UiVariable type, bool state, String value);
+void onCloudStatus(bool success, int httpCode);
+void checkPins();
+
+unsigned long lastLoopRun = 0;
+unsigned long lastDisplayUpdate = 0;
+static int currentSensorReading = -1;
+static String bottomMessage = "GasBird.vercell.app";
+static bool needsRedraw = true;
+static bool networkBootstrapped = false;
+
+static bool bluetoothON = false;
+static bool wifiON = false;
+
+void onCloudStatus(bool success, int httpCode)
+{
+    if (!success)
+    {
+        bottomMessage = "API Failed!";
+    }
+    else
+    {
+        bottomMessage = "Data sent to API!";
+    }
+    needsRedraw = true;
+}
 
 void setup()
 {
+    /* PIN setup */
+    pinMode(RESET_TRIGGER_PIN, INPUT);
+    /* PIN setup */
+
     Serial.begin(SERIAL_BAUD_RATE);
     Serial.println(F(DEVICE_NAME " v" FIRMWARE_VERSION));
 
     prefs.begin(PREFS_NAMESPACE, false);
 
     // Initialize OLED
-    initDisplay();
+    if (initDisplay())
+    {
+        Serial.println(F("Dispaly initiated!"));
+    }
+    else
+    {
+        Serial.println(F("Display failed to start!"));
+        // Turn a red LED on to indicated display issue!
+    }
 
     // Initialize hostname system
     setupHostname(prefs);
 
     // Initialize remote sender
     IoTSender::begin(GASBIRD_API);
+    IoTSender::setStatusCallback(onCloudStatus);
+}
+/* System setup*/
 
-    // Network bootstrap
-    bootstrapNetwork();
+void setUiVariable(UiVariable type, bool state = false, String value = "")
+{
+    switch (type)
+    {
+    case UiVariable::Bluetooth:
+        bluetoothON = state;
+        needsRedraw = true;
+        break;
+
+    case UiVariable::Wifi:
+        wifiON = state;
+        needsRedraw = true;
+        break;
+    }
+}
+
+/* PINS trigger */
+static bool resetPinTrigger = false;
+/* PINS trigger */
+
+void checkPins()
+{
+    /** HIGH */
+    if (digitalRead(RESET_TRIGGER_PIN) == HIGH && !resetPinTrigger)
+    {
+        resetPinTrigger = true;
+        PinActions::resetSystem(prefs);
+    }
+
+    /** LOW */
+    if (digitalRead(RESET_TRIGGER_PIN) == LOW)
+    {
+        resetPinTrigger = false;
+    }
 }
 
 void loop()
 {
-    switch (currentState)
+    checkPins();
+    if (currentState == ERROR)
     {
-    case BT_MODE:
-        handleBluetooth();
-        break;
-
-    case OPERATIONAL:
-        handleOperational();
-        break;
-
-    case ERROR:
-        Serial.println(F("Network stack is errored, to try again restart the device!"));
-        break;
-
-    default:
-        break;
+        static bool errorLogged = false;
+        if (!errorLogged)
+        {
+            Serial.println(F("Network stack has errored. Try restarting..."));
+            errorLogged = true;
+        }
     }
 
-    delay(MAIN_LOOP_DELAY);
+    // System booted normally so, run the net stack after the start for the first time
+    // Also must run first as it connects and blocks
+    if (!networkBootstrapped)
+    {
+        if (needsRedraw)
+        {
+            UI::drawBootScreen();
+        }
+        networkBootstrapped = bootstrapNetwork();
+        return;
+    }
+
+    unsigned long currentMillis = millis();
+
+    /* Display Operations */
+    if (needsRedraw && (currentMillis - lastDisplayUpdate >= DISPLAY_DELAY_MS))
+    {
+        lastDisplayUpdate = currentMillis;
+
+        display.clearDisplay();
+        UI::drawStatusBar(bluetoothON, wifiON);
+
+        String ppm = Utils::formatSensorReading(currentSensorReading);
+        UI::drawPPMvalue(ppm);
+
+        UI::drawUnit();
+        long lastSyncFinal = lastCloudSyncSuccess < 0 ? -1 : millis() - lastCloudSyncSuccess;
+        if (lastSyncFinal / 1000 == 10) // 10th second
+        {
+            bottomMessage = "GasBird.vercell.app";
+        }
+        UI::drawCloudLastSynced(lastSyncFinal);
+
+        UI::drawBottomMessage(bottomMessage);
+        display.display();
+
+        needsRedraw = false;
+    }
+    /* Display Operations */
+
+    /** As sensor itself needs a delay, its okay to let this block */
+    if (currentMillis - lastLoopRun >= MAIN_LOOP_DELAY)
+    {
+        lastLoopRun = currentMillis;
+
+        switch (currentState)
+        {
+        case BT_MODE:
+            handleBluetooth();
+            break;
+
+        case OPERATIONAL:
+            handleOperational();
+            break;
+
+        default:
+            break;
+        }
+
+        /* Sensor update code goes here */
+        currentSensorReading++;
+        needsRedraw = true;
+    }
 }
 
-void bootstrapNetwork()
+static bool wifiRequested = false;
+static unsigned long wifiRequestTime = 0;
+
+bool startBluetoothOnBootstrap()
 {
+    if (currentState == BT_MODE)
+        return true;
+    if (startBluetooth(SerialBT, BLUETOOTH_DEVICE_NAME))
+    {
+        Serial.println(F("Bluetooth Started!"));
+        currentState = BT_MODE;
+        setUiVariable(UiVariable::Bluetooth, true);
+    }
+    else
+    {
+        currentState = ERROR;
+    }
+    // Even if bluettoth has failed, return true, so net bootstrap stops.
+    // And the rest of the device is functional
+    return true;
+}
+
+bool bootstrapNetwork()
+{
+    unsigned long now = millis();
+
+    if (wifiRequested)
+    {
+        if (WiFi.status() == WL_CONNECTED)
+        {
+            currentState = OPERATIONAL;
+            setUiVariable(UiVariable::Wifi, true);
+            Serial.println(F("Wifi Connected"));
+            return true;
+        }
+        else
+        {
+            if (now - wifiRequestTime >= WIFI_TIMEOUT)
+            {
+                Serial.println(F("Wifi failed, starting bluetooth!"));
+                WiFi.disconnect(true);
+                return startBluetoothOnBootstrap();
+            }
+
+            return false;
+        }
+    }
+
     if (prefs.getBool(WIFI_HAS_CREDS_KEY, false))
     {
         Serial.println(F("Using saved wifi credentials"));
         String ssid = prefs.getString(WIFI_SSID_KEY, "");
         String pass = prefs.getString(WIFI_PASS_KEY, "");
 
-        if (ssid.length() > 0 && connectWiFi(ssid, pass))
+        if (ssid.length() > 0)
         {
-            Serial.println(F("Wifi Connected!"));
-            currentState = OPERATIONAL;
-            return;
-        }
-        else {
-            Serial.println(F("Wifi failed, starting bluetooth!"));
+            connectWiFi(ssid, pass);
+            wifiRequestTime = now;
+            wifiRequested = true;
+            Serial.println(F("Wifi Requested!"));
         }
     }
-    else {
+    else
+    {
         Serial.println(F("No credentials saved!"));
+        return startBluetoothOnBootstrap();
     }
 
-    Serial.println(F("Starting bluetooth"));
-    if(startBluetooth(SerialBT, BLUETOOTH_DEVICE_NAME)){
-        Serial.println(F("Bluetooth Started!"));
-        currentState = BT_MODE;
-    }
-    else {
-        currentState = ERROR;
-    }
+    return false;
 }
 
+static bool bluetoothRequestedWifi = false;
+static unsigned long bluetoothRequestedWifiAt = 0;
+static bool bluetoothForecOff = false;
 void handleBluetooth()
 {
+
+    if (bluetoothForecOff || !bluetoothON || currentState != BT_MODE)
+        return;
+    unsigned long now = millis();
+
+    if (bluetoothRequestedWifi)
+    {
+        if (WiFi.status() == WL_CONNECTED)
+        {
+            SerialBT.println("Wifi connected. Turning off bluetooth...");
+            setUiVariable(UiVariable::Wifi, true);
+            delay(50);
+
+            if (stopBluetooth(SerialBT))
+            {
+                bluetoothRequestedWifi = false;
+                bluetoothRequestedWifiAt = 0;
+
+                setUiVariable(UiVariable::Bluetooth, false);
+
+                bluetoothForecOff = true;
+                currentState = OPERATIONAL;
+
+                return;
+            }
+        }
+        else
+        {
+            if (now - bluetoothRequestedWifiAt >= WIFI_TIMEOUT)
+            {
+                Serial.println(F("Wifi connection failed!"));
+                SerialBT.println("Wifi connection failed!");
+                WiFi.disconnect(true);
+                bluetoothRequestedWifi = false;
+                bluetoothRequestedWifiAt = 0;
+            }
+        }
+    }
     if (btParser.availableCommand(SerialBT))
     {
         String cmd = btParser.getCommand();
@@ -120,11 +345,9 @@ void handleBluetooth()
         Serial.println(F("BT Received:"));
         Serial.println(cmd);
 
-        if (handleBluetoothCommand(SerialBT, prefs, cmd))
-        {
-            Serial.println(F("Wifi connected: Transition to network OPERATIONAL"));
-            currentState = OPERATIONAL;
-        }
+        bluetoothRequestedWifi = handleBluetoothCommand(SerialBT, prefs, cmd);
+        if (bluetoothRequestedWifi)
+            bluetoothRequestedWifiAt = now;
     }
 }
 
@@ -133,13 +356,19 @@ void handleOperational()
     if (WiFi.status() != WL_CONNECTED)
     {
         Serial.println(F("WiFi lost → restarting Bluetooth mode"));
+        setUiVariable(UiVariable::Wifi, false);
 
-        startBluetooth(SerialBT, BLUETOOTH_DEVICE_NAME);
-        currentState = BT_MODE;
+        if (currentState != BT_MODE)
+        {
+            startBluetooth(SerialBT, BLUETOOTH_DEVICE_NAME);
+            currentState = BT_MODE;
+            setUiVariable(UiVariable::Bluetooth, true);
+        }
+
         return;
     }
 
-    if (millis() - lastCheck > STATUS_UPDATE_INTERVAL)
+    if (millis() - lastCloudSync > API_UPDATE_INTERVAL)
     {
 
         Serial.println(F("System OK"));
@@ -147,16 +376,25 @@ void handleOperational()
         Serial.println("IP: " + WiFi.localIP().toString());
         Serial.println("SSID: " + WiFi.SSID());
 
-        lastCheck = millis();
+        lastCloudSync = millis();
 
         Serial.println(F("Sending data..."));
 
-        text("Sending data now...", 0, 0, 1);
-        if(IoTSender::sendFakeSensorData(DEVICE_TAG)){
-            text("Data Sent!", 0, 0, 1);
+        IoTSender::sendFakeSensorDataNonBlocking(DEVICE_TAG);
+        lastCloudSyncSuccess = millis();
+
+        /*
+        if ()
+        {
+            lastCloudSyncSuccess = millis();
+            needsRedraw = true;
+            Serial.println(F("Sent"));
         }
-        else {
-             text("Failed to Send!", 0, 0, 1);
+        else
+        {
+            Serial.println(F("API Failed"));
         }
+
+        */
     }
 }

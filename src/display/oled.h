@@ -8,5 +8,13 @@
 #define OLED_RESET -1
 
 extern Adafruit_SSD1306 display;
-void initDisplay();
+
+bool initDisplay();
+void clearDisplay();
+void updateDisplay();
+
+void setTextSize(uint8_t size);
+void setCursor(uint8_t x, uint8_t y);
+void printText(const char *text);
+
 #endif

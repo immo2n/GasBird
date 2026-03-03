@@ -17,7 +17,19 @@ bool startBluetooth(BluetoothSerial &bt, const char *deviceName)
     return true;
 }
 
-/* Only reuturns true when wifi connection is successful */
+bool stopBluetooth(BluetoothSerial &bt)
+{
+    Serial.println(F("Stopping Bluetooth..."));
+
+    bt.end();          // Stops SPP + releases BT stack
+
+    delay(100);        // Small stabilization delay (optional but safe)
+
+    Serial.println(F("Bluetooth stopped"));
+    return true;
+}
+
+/* Only reuturns true when wifi connection is requested */
 bool handleBluetoothCommand(
     BluetoothSerial &bt,
     Preferences &prefs,
@@ -51,17 +63,9 @@ bool handleBluetoothCommand(
             prefs.putString(WIFI_PASS_KEY, password);
             prefs.putBool(WIFI_HAS_CREDS_KEY, true);
 
-            bt.println(F("Connecting to WiFi..."));
-
-            if (connectWiFi(ssid, password))
-            {
-                bt.println(F("WiFi connected"));
-                return true;   // ⭐ Signal success
-            }
-            else
-            {
-                bt.println(F("WiFi connection failed"));
-            }
+            connectWiFi(ssid, password);
+            bt.println(F("Wifi Connection requested..."));
+            return true;
         }
 
         return false;
@@ -72,7 +76,6 @@ bool handleBluetoothCommand(
         bt.println(F("Restarting..."));
         delay(500);
         ESP.restart();
-
         return false;
     }
 

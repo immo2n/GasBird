@@ -6,6 +6,7 @@
 #include <Preferences.h>
 
 bool startBluetooth(BluetoothSerial &bt, const char *deviceName);
+bool stopBluetooth(BluetoothSerial &bt);
 
 bool handleBluetoothCommand(
     BluetoothSerial &bt,
