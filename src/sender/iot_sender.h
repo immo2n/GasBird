@@ -6,7 +6,7 @@
 class IoTSender {
 public:
     static void begin(const char* endpointUrl);
-    static void sendFakeSensorData(const char* deviceTag);
+    static bool sendFakeSensorData(const char* deviceTag);
 
 private:
     static String endpoint;
