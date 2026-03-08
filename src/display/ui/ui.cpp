@@ -2,17 +2,35 @@
 #include "../oled.h"
 #include "../driver/icons.h"
 
-void UI::drawStatusBar(bool bluetoothEnabled, bool wifiEnabled)
+void UI::drawStatusBar(bool bluetoothEnabled, bool wifiEnabled, int batteryPercentage)
 {
     display.setTextSize(1);
     display.setCursor(0, 0);
-    display.print("GasBird - LPG");
+    display.print("GasBird");
+
+    const uint8_t *icon;
+    if (batteryPercentage < 10)
+        icon = bat0;
+    else if (batteryPercentage < 30)
+        icon = bat25;
+    else if (batteryPercentage < 60)
+        icon = bat50;
+    else if (batteryPercentage < 80)
+        icon = bat75;
+    else
+        icon = bat100;
+
+    display.drawBitmap(50, 0, icon, 16, 16, WHITE);
+
+    display.setCursor(65, 4);
+    display.print(batteryPercentage);
+    display.print("%");
 
     if (bluetoothEnabled)
         display.drawBitmap(90, 0, bluetoothIcon, 16, 16, WHITE);
     if (wifiEnabled)
         display.drawBitmap(110, 0, wifiIcon, 16, 16, WHITE);
-    display.drawFastHLine(0, 11, 80, WHITE);
+    display.drawFastHLine(0, 11, 45, WHITE);
 }
 
 void UI::drawPPMvalue(String value)

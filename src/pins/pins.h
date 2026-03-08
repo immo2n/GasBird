@@ -7,6 +7,8 @@ class PinActions
 {
 public:
     static void resetSystem(Preferences &prefs);
+    static void restartDevice();
+    static void showTouchMessage(String msg);
 };
 
 #endif

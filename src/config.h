@@ -14,8 +14,24 @@
 #define API_TIMEOUT 5000
 #define API_UPDATE_INTERVAL 30000 // 30 Seconds
 
+// Battery management
+#define MAX_ADC_VALUE_12BIT 4095.0 // 0-4095 ADC range
+#define SOC_VOLTAGE_REF 3.3 // Max voltage supported by the board
+#define ADC_DIVIDE_RATIO 2.0
+#define ADC_CALIBRATION_VALUE 1.058 // May chabge depedning on the cell
+#define BATTERY_CHECK_INTERVAL 30000 // 30 Seconds
+#define BATTERY_HYSTERESIS 2
+
+// Alarm config
+#define GAS_ALARM_THRESHOLD 10
+
 // Serial Configuration
 #define SERIAL_BAUD_RATE 115200
+
+// Touchpad
+#define TOUCH_SENSITIVITY 40
+#define TOUCH_RESTART_TIME 5000
+#define TOUCH_FACTORY_RESET_TIME 15000
 
 // OLED
 #define DISPLAY_DELAY_MS 30 // Around 33FPS

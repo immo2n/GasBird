@@ -4,10 +4,12 @@
 #include "BluetoothSerial.h"
 
 #include "config.h"
+#include "pins.h"
 #include "wifi/wifi.h"
 #include "bluetooth/bluetooth.h"
 #include "bluetooth/parser.h"
 #include "utils/utils.h"
+#include "battery/battery.h"
 
 #include "sender/iot_sender.h"
 #include "display/oled.h"
@@ -38,10 +40,6 @@ enum class UiVariable
 
 /* System setup*/
 
-/** PINS */
-#define RESET_TRIGGER_PIN 13
-/** PINS */
-
 State currentState = INIT;
 
 static unsigned long lastCloudSync = 0;
@@ -54,6 +52,8 @@ bool startBluetoothOnBootstrap();
 void setUiVariable(UiVariable type, bool state, String value);
 void onCloudStatus(bool success, int httpCode);
 void checkPins();
+void checkBattery();
+bool updateBuzzer();
 
 unsigned long lastLoopRun = 0;
 unsigned long lastDisplayUpdate = 0;
@@ -64,6 +64,31 @@ static bool networkBootstrapped = false;
 
 static bool bluetoothON = false;
 static bool wifiON = false;
+
+static bool resetPinTrigger = false;
+
+static bool buzzState = false;
+static unsigned long lastBuzzToggle = 0;
+
+// Tool fucntions
+
+bool updateBuzzer()
+{
+    if (currentSensorReading > GAS_ALARM_THRESHOLD)
+    {
+        if (millis() - lastBuzzToggle > 200)
+        {
+            lastBuzzToggle = millis();
+            buzzState = !buzzState;
+            digitalWrite(BUZZER_RING_PIN, buzzState);
+        }
+    }
+    else
+    {
+        digitalWrite(BUZZER_RING_PIN, LOW);
+    }
+    return currentSensorReading > GAS_ALARM_THRESHOLD;
+}
 
 void onCloudStatus(bool success, int httpCode)
 {
@@ -78,10 +103,101 @@ void onCloudStatus(bool success, int httpCode)
     needsRedraw = true;
 }
 
+void setUiVariable(UiVariable type, bool state = false, String value = "")
+{
+    switch (type)
+    {
+    case UiVariable::Bluetooth:
+        bluetoothON = state;
+        needsRedraw = true;
+        break;
+
+    case UiVariable::Wifi:
+        wifiON = state;
+        needsRedraw = true;
+        break;
+    }
+}
+
+static bool touchActive = false;
+static unsigned long touchStartTime = 0;
+
+void checkPins()
+{
+    int touchValue = (touchRead(TOUCHPAD_PIN) + touchRead(TOUCHPAD_PIN)) / 2;
+    bool pressed = touchValue < TOUCH_SENSITIVITY;
+
+    if (pressed && !touchActive)
+    {
+        touchActive = true;
+        touchStartTime = millis();
+        PinActions::showTouchMessage("hold to restart");
+    }
+
+    if (pressed && touchActive)
+    {
+        unsigned long duration = millis() - touchStartTime;
+
+        if (duration > TOUCH_FACTORY_RESET_TIME)
+        {
+            PinActions::showTouchMessage("release to reset");
+        }
+        else if (duration > TOUCH_RESTART_TIME)
+        {
+            PinActions::showTouchMessage("release to restart");
+        }
+    }
+
+    if (!pressed && touchActive)
+    {
+        unsigned long duration = millis() - touchStartTime;
+        touchActive = false;
+
+        if (duration >= TOUCH_FACTORY_RESET_TIME)
+        {
+            PinActions::resetSystem(prefs);
+        }
+        else if (duration >= TOUCH_RESTART_TIME)
+        {
+            PinActions::restartDevice();
+        }
+
+        needsRedraw = true; // restore normal UI
+    }
+}
+
+static unsigned long lastBatteryCheck = 0;
+static int batteryPercentage = 0;
+
+void checkBattery(unsigned long now)
+{
+    if (now - lastBatteryCheck >= BATTERY_CHECK_INTERVAL)
+    {
+        lastBatteryCheck = now;
+
+        int adc = analogRead(BATTERY_ADC_PIN);
+        int percentage = (int)Battery::percentage(adc);
+
+        // Only update if increase is significant
+        if (percentage - batteryPercentage >= BATTERY_HYSTERESIS)
+        {
+            batteryPercentage = percentage;
+            needsRedraw = true;
+        }
+    }
+}
+// Tool fucntions
+
 void setup()
 {
+    /* Analog setup */
+    analogReadResolution(12);       // 4096 position reading range
+    analogSetAttenuation(ADC_11db); // measure full 3.3v range
+    /* Analog setup */
+
     /* PIN setup */
     pinMode(RESET_TRIGGER_PIN, INPUT);
+    pinMode(BUZZER_RING_PIN, OUTPUT);
     /* PIN setup */
 
     Serial.begin(SERIAL_BAUD_RATE);
@@ -106,48 +222,20 @@ void setup()
     // Initialize remote sender
     IoTSender::begin(GASBIRD_API);
     IoTSender::setStatusCallback(onCloudStatus);
+
+    // Initialize battery
+    int adc = analogRead(BATTERY_ADC_PIN);
+    batteryPercentage = (int)Battery::percentage(adc);
 }
 /* System setup*/
 
-void setUiVariable(UiVariable type, bool state = false, String value = "")
-{
-    switch (type)
-    {
-    case UiVariable::Bluetooth:
-        bluetoothON = state;
-        needsRedraw = true;
-        break;
-
-    case UiVariable::Wifi:
-        wifiON = state;
-        needsRedraw = true;
-        break;
-    }
-}
-
-/* PINS trigger */
-static bool resetPinTrigger = false;
-/* PINS trigger */
-
-void checkPins()
-{
-    /** HIGH */
-    if (digitalRead(RESET_TRIGGER_PIN) == HIGH && !resetPinTrigger)
-    {
-        resetPinTrigger = true;
-        PinActions::resetSystem(prefs);
-    }
-
-    /** LOW */
-    if (digitalRead(RESET_TRIGGER_PIN) == LOW)
-    {
-        resetPinTrigger = false;
-    }
-}
-
 void loop()
 {
+    unsigned long currentMillis = millis();
+
     checkPins();
+
+    checkBattery(currentMillis);
     if (currentState == ERROR)
     {
         static bool errorLogged = false;
@@ -170,15 +258,13 @@ void loop()
         return;
     }
 
-    unsigned long currentMillis = millis();
-
     /* Display Operations */
     if (needsRedraw && (currentMillis - lastDisplayUpdate >= DISPLAY_DELAY_MS))
     {
         lastDisplayUpdate = currentMillis;
 
         display.clearDisplay();
-        UI::drawStatusBar(bluetoothON, wifiON);
+        UI::drawStatusBar(bluetoothON, wifiON, batteryPercentage);
 
         String ppm = Utils::formatSensorReading(currentSensorReading);
         UI::drawPPMvalue(ppm);
@@ -219,7 +305,12 @@ void loop()
 
         /* Sensor update code goes here */
         currentSensorReading++;
-        needsRedraw = true;
+
+        // bool gasLeakingAlert = updateBuzzer();
+
+
+        // Hold the main UI if touch is active, as it has it's own UI
+        needsRedraw = !touchActive; // When touch is active checkPin did operation, so no need to render further ui
     }
 }
 
