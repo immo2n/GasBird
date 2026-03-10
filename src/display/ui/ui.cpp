@@ -33,7 +33,7 @@ void UI::drawStatusBar(bool bluetoothEnabled, bool wifiEnabled, int batteryPerce
     display.drawFastHLine(0, 11, 45, WHITE);
 }
 
-void UI::drawPPMvalue(String value)
+void UI::drawGASvalue(String value)
 {
     display.setTextSize(3);
     display.setCursor(5, 22);
@@ -45,7 +45,7 @@ void UI::drawUnit()
     display.drawBitmap(85, 20, airIcon, 16, 16, WHITE);
     display.setTextSize(1);
     display.setCursor(85, 40);
-    display.print("PPM");
+    display.print("ADC");
 }
 
 void UI::drawCloudLastSynced(long milliSeconds)

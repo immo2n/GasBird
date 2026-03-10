@@ -23,7 +23,7 @@
 #define BATTERY_HYSTERESIS 2
 
 // Alarm config
-#define GAS_ALARM_THRESHOLD 10
+#define GAS_ALARM_THRESHOLD 150 // VERY VERY IMPORTANT
 
 // Serial Configuration
 #define SERIAL_BAUD_RATE 115200
@@ -32,6 +32,10 @@
 #define TOUCH_SENSITIVITY 40
 #define TOUCH_RESTART_TIME 5000
 #define TOUCH_FACTORY_RESET_TIME 15000
+
+// Microphone
+#define DISPLAY_ACTIVE_TIME 30000  // 30 second
+#define MIC_THRESHOLD HIGH
 
 // OLED
 #define DISPLAY_DELAY_MS 30 // Around 33FPS

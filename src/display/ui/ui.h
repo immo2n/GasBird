@@ -6,7 +6,7 @@
 class UI {
 public:
     static void drawStatusBar(bool bluetoothEnabled = false, bool wifiEnabled = false, int batteryPercentage = 0);
-    static void drawPPMvalue(String value);
+    static void drawGASvalue(String value);
     static void drawUnit();
     static void drawCloudLastSynced(long miliSeconds);
     static void drawBottomMessage(String message);

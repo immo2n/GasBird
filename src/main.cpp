@@ -16,6 +16,7 @@
 #include "display/driver/text.h"
 #include "display/ui/ui.h"
 #include "pins/pins.h"
+#include "sensor/sensor.h"
 
 /* System setup*/
 BluetoothSerial SerialBT;
@@ -52,8 +53,8 @@ bool startBluetoothOnBootstrap();
 void setUiVariable(UiVariable type, bool state, String value);
 void onCloudStatus(bool success, int httpCode);
 void checkPins();
-void checkBattery();
 bool updateBuzzer();
+void checkMicrophone(unsigned long now);
 
 unsigned long lastLoopRun = 0;
 unsigned long lastDisplayUpdate = 0;
@@ -81,11 +82,13 @@ bool updateBuzzer()
             lastBuzzToggle = millis();
             buzzState = !buzzState;
             digitalWrite(BUZZER_RING_PIN, buzzState);
+            digitalWrite(LED_RED, buzzState);
         }
     }
     else
     {
         digitalWrite(BUZZER_RING_PIN, LOW);
+        digitalWrite(LED_RED, LOW);
     }
     return currentSensorReading > GAS_ALARM_THRESHOLD;
 }
@@ -121,6 +124,50 @@ void setUiVariable(UiVariable type, bool state = false, String value = "")
 
 static bool touchActive = false;
 static unsigned long touchStartTime = 0;
+
+static bool displayActive = true;
+static unsigned long lastMicTrigger = 0;
+
+void checkMicrophone(unsigned long now)
+{
+    int micState = digitalRead(MICROPHONE_PIN);
+    if (!displayActive && micState == MIC_THRESHOLD)
+    {
+        displayActive = true;
+        lastMicTrigger = now;
+        needsRedraw = true;
+    }
+
+    // Only allow trigger when display is OFF
+    if (!displayActive && micState == MIC_THRESHOLD)
+    {
+        displayActive = true;
+        lastMicTrigger = now;
+        needsRedraw = true;
+    }
+
+    // Turn display OFF after timeout, but not during a gas alarm
+    bool gasAlarm = currentSensorReading > GAS_ALARM_THRESHOLD;
+    if (displayActive && !gasAlarm && (now - lastMicTrigger >= DISPLAY_ACTIVE_TIME))
+    {
+        displayActive = false;
+        needsRedraw = false;
+
+        display.clearDisplay();
+        display.display();
+    }
+
+    // Wake display and reset timer when gas alarm triggers
+    if (gasAlarm)
+    {
+        lastMicTrigger = now; // keep resetting so timeout starts fresh after alarm clears
+        if (!displayActive)
+        {
+            displayActive = true;
+            needsRedraw = true;
+        }
+    }
+}
 
 void checkPins()
 {
@@ -162,7 +209,9 @@ void checkPins()
             PinActions::restartDevice();
         }
 
-        needsRedraw = true; // restore normal UI
+        displayActive = true;
+        lastMicTrigger = millis();
+        needsRedraw = true;
     }
 }
 
@@ -195,9 +244,15 @@ void setup()
     analogSetAttenuation(ADC_11db); // measure full 3.3v range
     /* Analog setup */
 
+    /* Caliberate the Gas Sensor */
+    GasSensor::begin();
+    /* Caliberate the Gas Sensor */
+
     /* PIN setup */
     pinMode(RESET_TRIGGER_PIN, INPUT);
     pinMode(BUZZER_RING_PIN, OUTPUT);
+    pinMode(MICROPHONE_PIN, INPUT);
+    pinMode(LED_RED, OUTPUT);
     /* PIN setup */
 
     Serial.begin(SERIAL_BAUD_RATE);
@@ -226,6 +281,8 @@ void setup()
     // Initialize battery
     int adc = analogRead(BATTERY_ADC_PIN);
     batteryPercentage = (int)Battery::percentage(adc);
+
+    lastMicTrigger = millis();
 }
 /* System setup*/
 
@@ -233,9 +290,12 @@ void loop()
 {
     unsigned long currentMillis = millis();
 
-    checkPins();
+    GasSensor::update();
 
+    checkPins();
     checkBattery(currentMillis);
+    checkMicrophone(currentMillis);
+
     if (currentState == ERROR)
     {
         static bool errorLogged = false;
@@ -259,15 +319,15 @@ void loop()
     }
 
     /* Display Operations */
-    if (needsRedraw && (currentMillis - lastDisplayUpdate >= DISPLAY_DELAY_MS))
+    if (displayActive && needsRedraw && (currentMillis - lastDisplayUpdate >= DISPLAY_DELAY_MS))
     {
         lastDisplayUpdate = currentMillis;
 
         display.clearDisplay();
         UI::drawStatusBar(bluetoothON, wifiON, batteryPercentage);
 
-        String ppm = Utils::formatSensorReading(currentSensorReading);
-        UI::drawPPMvalue(ppm);
+        String gasValue = Utils::formatSensorReading(currentSensorReading);
+        UI::drawGASvalue(gasValue);
 
         UI::drawUnit();
         long lastSyncFinal = lastCloudSyncSuccess < 0 ? -1 : millis() - lastCloudSyncSuccess;
@@ -304,13 +364,16 @@ void loop()
         }
 
         /* Sensor update code goes here */
-        currentSensorReading++;
-
-        // bool gasLeakingAlert = updateBuzzer();
-
-
-        // Hold the main UI if touch is active, as it has it's own UI
-        needsRedraw = !touchActive; // When touch is active checkPin did operation, so no need to render further ui
+        if (GasSensor::isCalibrated())
+        {
+            currentSensorReading = (int)GasSensor::readRaw();
+            updateBuzzer();
+            // Hold the main UI if touch is active, as it has it's own UI
+            if (!touchActive && displayActive)
+            {
+                needsRedraw = true;
+            } // When touch is active checkPin did operation, so no need to render further ui
+        }
     }
 }
 
