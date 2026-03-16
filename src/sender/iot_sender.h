@@ -9,15 +9,15 @@ class IoTSender
 {
 public:
     static void begin(const char *endpointUrl);
-    static void sendFakeSensorDataNonBlocking(const char *deviceTag);
+    static void sendSensorDataNonBlocking(const char *deviceTag, int batteryPercent, bool bluetoothOn);
     static void setStatusCallback(IoTSenderStatusCallback cb);
 
 private:
     static String endpoint;
     static IoTSenderStatusCallback statusCallback;
-    
+
     static void sendTask(void *param);
-    static bool sendFakeSensorDataInternal(const char *deviceTag);
+    static bool sendSensorDataInternal(const char *deviceTag, int batteryPercent, bool bluetoothOn);
 };
 
 #endif

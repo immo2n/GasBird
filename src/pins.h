@@ -7,6 +7,8 @@
 #define TOUCHPAD_PIN T8 //D33
 #define MICROPHONE_PIN 25
 #define LED_RED 18
+#define LED_GREEN 19
+#define LED_BLUE 23
 #define MQ6_PIN 34
 
 #endif

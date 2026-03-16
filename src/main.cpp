@@ -13,7 +13,6 @@
 
 #include "sender/iot_sender.h"
 #include "display/oled.h"
-#include "display/driver/text.h"
 #include "display/ui/ui.h"
 #include "pins/pins.h"
 #include "sensor/sensor.h"
@@ -46,6 +45,17 @@ State currentState = INIT;
 static unsigned long lastCloudSync = 0;
 static unsigned long lastCloudSyncSuccess = -1;
 
+// LED status state
+static bool blueFlashActive = false;
+static unsigned long lastBlueFlashAt = 0;
+static unsigned long blueFlashStartedAt = 0;
+
+static bool wifiGreenOn = false;
+static unsigned long wifiGreenOnSince = 0;
+
+static bool apiGreenFlashActive = false;
+static unsigned long apiGreenFlashStartedAt = 0;
+
 void handleBluetooth();
 void handleOperational();
 bool bootstrapNetwork();
@@ -55,6 +65,7 @@ void onCloudStatus(bool success, int httpCode);
 void checkPins();
 bool updateBuzzer();
 void checkMicrophone(unsigned long now);
+void updateStatusLeds(unsigned long now);
 
 unsigned long lastLoopRun = 0;
 unsigned long lastDisplayUpdate = 0;
@@ -75,22 +86,43 @@ static unsigned long lastBuzzToggle = 0;
 
 bool updateBuzzer()
 {
-    if (currentSensorReading > GAS_ALARM_THRESHOLD)
-    {
-        if (millis() - lastBuzzToggle > 200)
-        {
-            lastBuzzToggle = millis();
-            buzzState = !buzzState;
-            digitalWrite(BUZZER_RING_PIN, buzzState);
-            digitalWrite(LED_RED, buzzState);
-        }
-    }
-    else
+    // Below alarm threshold: show gas level as red LED brightness, buzzer off
+    if (currentSensorReading <= GAS_ALARM_THRESHOLD)
     {
         digitalWrite(BUZZER_RING_PIN, LOW);
-        digitalWrite(LED_RED, LOW);
+
+        int safeReading = currentSensorReading < 0 ? 0 : currentSensorReading;
+        if (safeReading > GAS_ALARM_THRESHOLD)
+            safeReading = GAS_ALARM_THRESHOLD;
+
+        int brightness = map(safeReading, 0, GAS_ALARM_THRESHOLD, 0, 255);
+        analogWrite(LED_RED, brightness);
+
+        return false;
     }
-    return currentSensorReading > GAS_ALARM_THRESHOLD;
+
+    // Above threshold: alarm mode – blink red + buzzer, faster when gas is higher
+    int over = currentSensorReading - GAS_ALARM_THRESHOLD;
+    if (over < 0)
+        over = 0;
+    int maxOver = GAS_ALARM_THRESHOLD;
+    if (over > maxOver)
+        over = maxOver;
+
+    // Map over-range to blink interval: 300ms (just over) → 50ms (very high)
+    int interval = 300 - (over * (300 - 50) / maxOver);
+    if (interval < 50)
+        interval = 50;
+
+    if (millis() - lastBuzzToggle > (unsigned long)interval)
+    {
+        lastBuzzToggle = millis();
+        buzzState = !buzzState;
+        digitalWrite(BUZZER_RING_PIN, buzzState);
+        digitalWrite(LED_RED, buzzState ? HIGH : LOW);
+    }
+
+    return true;
 }
 
 void onCloudStatus(bool success, int httpCode)
@@ -98,10 +130,13 @@ void onCloudStatus(bool success, int httpCode)
     if (!success)
     {
         bottomMessage = "API Failed!";
+        Serial.println(httpCode);
     }
     else
     {
         bottomMessage = "Data sent to API!";
+        apiGreenFlashActive = true;
+        apiGreenFlashStartedAt = millis();
     }
     needsRedraw = true;
 }
@@ -167,6 +202,61 @@ void checkMicrophone(unsigned long now)
             needsRedraw = true;
         }
     }
+}
+
+void updateStatusLeds(unsigned long now)
+{
+    // Bluetooth mode: flash blue LED quickly every 10 seconds
+    if (currentState == BT_MODE && bluetoothON)
+    {
+        if (!blueFlashActive && (now - lastBlueFlashAt >= 10000))
+        {
+            blueFlashActive = true;
+            blueFlashStartedAt = now;
+            lastBlueFlashAt = now;
+            digitalWrite(LED_BLUE, HIGH);
+        }
+    }
+    else
+    {
+        blueFlashActive = false;
+        digitalWrite(LED_BLUE, LOW);
+    }
+
+    if (blueFlashActive && (now - blueFlashStartedAt >= 50))
+    {
+        blueFlashActive = false;
+        digitalWrite(LED_BLUE, LOW);
+    }
+
+    // Green LED: WiFi connect (1s solid) and API success (short flash)
+    bool greenShouldBeOn = false;
+
+    if (wifiGreenOn)
+    {
+        if (now - wifiGreenOnSince >= 1000)
+        {
+            wifiGreenOn = false;
+        }
+        else
+        {
+            greenShouldBeOn = true;
+        }
+    }
+
+    if (apiGreenFlashActive)
+    {
+        if (now - apiGreenFlashStartedAt >= 50)
+        {
+            apiGreenFlashActive = false;
+        }
+        else
+        {
+            greenShouldBeOn = true;
+        }
+    }
+
+    digitalWrite(LED_GREEN, greenShouldBeOn ? HIGH : LOW);
 }
 
 void checkPins()
@@ -253,6 +343,11 @@ void setup()
     pinMode(BUZZER_RING_PIN, OUTPUT);
     pinMode(MICROPHONE_PIN, INPUT);
     pinMode(LED_RED, OUTPUT);
+    pinMode(LED_GREEN, OUTPUT);
+    pinMode(LED_BLUE, OUTPUT);
+    digitalWrite(LED_RED, LOW);
+    digitalWrite(LED_GREEN, LOW);
+    digitalWrite(LED_BLUE, LOW);
     /* PIN setup */
 
     Serial.begin(SERIAL_BAUD_RATE);
@@ -291,6 +386,8 @@ void loop()
     unsigned long currentMillis = millis();
 
     GasSensor::update();
+
+    updateStatusLeds(currentMillis);
 
     checkPins();
     checkBattery(currentMillis);
@@ -410,6 +507,8 @@ bool bootstrapNetwork()
             currentState = OPERATIONAL;
             setUiVariable(UiVariable::Wifi, true);
             Serial.println(F("Wifi Connected"));
+            wifiGreenOn = true;
+            wifiGreenOnSince = now;
             return true;
         }
         else
@@ -534,21 +633,7 @@ void handleOperational()
 
         Serial.println(F("Sending data..."));
 
-        IoTSender::sendFakeSensorDataNonBlocking(DEVICE_TAG);
+        IoTSender::sendSensorDataNonBlocking(DEVICE_TAG, batteryPercentage, bluetoothON);
         lastCloudSyncSuccess = millis();
-
-        /*
-        if ()
-        {
-            lastCloudSyncSuccess = millis();
-            needsRedraw = true;
-            Serial.println(F("Sent"));
-        }
-        else
-        {
-            Serial.println(F("API Failed"));
-        }
-
-        */
     }
 }

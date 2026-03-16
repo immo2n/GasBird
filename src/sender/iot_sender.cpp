@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <ArduinoJson.h>
 #include "config.h"
+#include "sensor/sensor.h"
 
 String IoTSender::endpoint = "";
 IoTSenderStatusCallback IoTSender::statusCallback = nullptr;
@@ -15,6 +16,8 @@ void IoTSender::setStatusCallback(IoTSenderStatusCallback cb)
 struct IoTSenderTaskParam
 {
     String deviceTag;
+    int batteryPercent;
+    bool bluetoothOn;
 };
 
 void IoTSender::begin(const char *endpointUrl)
@@ -25,7 +28,7 @@ void IoTSender::begin(const char *endpointUrl)
 /*
  * Public API
  */
-void IoTSender::sendFakeSensorDataNonBlocking(const char *deviceTag)
+void IoTSender::sendSensorDataNonBlocking(const char *deviceTag, int batteryPercent, bool bluetoothOn)
 {
     if (WiFi.status() != WL_CONNECTED)
         return;
@@ -35,6 +38,8 @@ void IoTSender::sendFakeSensorDataNonBlocking(const char *deviceTag)
 
     auto *param = new IoTSenderTaskParam();
     param->deviceTag = deviceTag;
+    param->batteryPercent = batteryPercent;
+    param->bluetoothOn = bluetoothOn;
 
     xTaskCreate(
         sendTask,
@@ -52,7 +57,7 @@ void IoTSender::sendTask(void *param)
 {
     auto *taskParam = (IoTSenderTaskParam *)param;
 
-    sendFakeSensorDataInternal(taskParam->deviceTag.c_str());
+    sendSensorDataInternal(taskParam->deviceTag.c_str(), taskParam->batteryPercent, taskParam->bluetoothOn);
 
     delete taskParam;
 
@@ -62,7 +67,7 @@ void IoTSender::sendTask(void *param)
 /*
  * Actual HTTP Sender
  */
-bool IoTSender::sendFakeSensorDataInternal(const char *deviceTag)
+bool IoTSender::sendSensorDataInternal(const char *deviceTag, int batteryPercent, bool bluetoothOn)
 {
     HTTPClient http;
 
@@ -73,23 +78,21 @@ bool IoTSender::sendFakeSensorDataInternal(const char *deviceTag)
 
     http.addHeader("Content-Type", "application/json");
 
-    StaticJsonDocument<256> doc;
+    StaticJsonDocument<512> doc;
 
     doc["deviceId"] = deviceTag;
-    doc["timestamp"] = "2024-01-01T00:00:00Z";
 
     JsonObject sensors = doc.createNestedObject("sensors");
-    sensors["temperature"] = 24.5;
-    sensors["humidity"] = 65.2;
-    sensors["gasLevel"] = 42.3;
-    sensors["pressure"] = 1012.1;
+    sensors["gasLevel"] = GasSensor::readRaw();
 
-    JsonObject location = doc.createNestedObject("location");
-    location["latitude"] = 0.0;
-    location["longitude"] = 0.0;
-
-    doc["batteryLevel"] = 90;
-    doc["signalStrength"] = WiFi.RSSI();
+    JsonObject system = doc.createNestedObject("system");
+    system["batteryPercent"] = batteryPercent;
+    system["wifiSsid"] = WiFi.SSID();
+    system["wifiRssi"] = WiFi.RSSI();
+    system["wifiConnected"] = (WiFi.status() == WL_CONNECTED);
+    system["bluetoothOn"] = bluetoothOn;
+    system["hostname"] = WiFi.getHostname();
+    system["ip"] = WiFi.localIP().toString();
 
     String payload;
     serializeJson(doc, payload);
