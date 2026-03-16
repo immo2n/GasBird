@@ -229,12 +229,12 @@ void updateStatusLeds(unsigned long now)
         digitalWrite(LED_BLUE, LOW);
     }
 
-    // Green LED: WiFi connect (1s solid) and API success (short flash)
+    // Green LED: WiFi connect (250ms solid) and API success (short flash)
     bool greenShouldBeOn = false;
 
     if (wifiGreenOn)
     {
-        if (now - wifiGreenOnSince >= 1000)
+        if (now - wifiGreenOnSince >= 250)
         {
             wifiGreenOn = false;
         }
@@ -246,7 +246,7 @@ void updateStatusLeds(unsigned long now)
 
     if (apiGreenFlashActive)
     {
-        if (now - apiGreenFlashStartedAt >= 50)
+        if (now - apiGreenFlashStartedAt >= 100)
         {
             apiGreenFlashActive = false;
         }
@@ -476,6 +476,7 @@ void loop()
 
 static bool wifiRequested = false;
 static unsigned long wifiRequestTime = 0;
+static unsigned long lastWifiRetryAttempt = 0;
 
 bool startBluetoothOnBootstrap()
 {
@@ -557,6 +558,40 @@ void handleBluetooth()
         return;
     unsigned long now = millis();
 
+    // Periodically retry WiFi connection in BT mode (every 10 seconds)
+    if (WiFi.status() != WL_CONNECTED && prefs.getBool(WIFI_HAS_CREDS_KEY, false))
+    {
+        if (now - lastWifiRetryAttempt >= 10000)
+        {
+            lastWifiRetryAttempt = now;
+
+            String ssid = prefs.getString(WIFI_SSID_KEY, "");
+            String pass = prefs.getString(WIFI_PASS_KEY, "");
+
+            if (ssid.length() > 0)
+            {
+                Serial.println(F("Retrying WiFi from Bluetooth mode..."));
+                connectWiFi(ssid, pass);
+            }
+        }
+    }
+    else if (WiFi.status() == WL_CONNECTED)
+    {
+        // WiFi came back while in BT mode: transition back to operational WiFi mode
+        Serial.println(F("WiFi reconnected while in Bluetooth mode"));
+        setUiVariable(UiVariable::Wifi, true);
+        wifiGreenOn = true;
+        wifiGreenOnSince = now;
+
+        if (stopBluetooth(SerialBT))
+        {
+            setUiVariable(UiVariable::Bluetooth, false);
+            bluetoothForecOff = true;
+            currentState = OPERATIONAL;
+            Serial.println(F("Bluetooth stopped after WiFi reconnect"));
+        }
+    }
+
     if (bluetoothRequestedWifi)
     {
         if (WiFi.status() == WL_CONNECTED)
@@ -623,16 +658,8 @@ void handleOperational()
 
     if (millis() - lastCloudSync > API_UPDATE_INTERVAL)
     {
-
-        Serial.println(F("System OK"));
-        Serial.println("Hostname: " + String(WiFi.getHostname()));
-        Serial.println("IP: " + WiFi.localIP().toString());
-        Serial.println("SSID: " + WiFi.SSID());
-
         lastCloudSync = millis();
-
         Serial.println(F("Sending data..."));
-
         IoTSender::sendSensorDataNonBlocking(DEVICE_TAG, batteryPercentage, bluetoothON);
         lastCloudSyncSuccess = millis();
     }
