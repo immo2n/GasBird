@@ -9,7 +9,7 @@
 #define DEVICE_NAME "GasBird"
 #define FIRMWARE_VERSION "1.0.0"
 #define BLUETOOTH_DEVICE_NAME "GasBird"
-#define DEVICE_TAG "gasbird-test-device"
+#define DEVICE_TAG "Bird01"
 #define GASBIRD_API "https://gasbird.vercel.app/api/iot-data"
 #define API_TIMEOUT 5000
 #define API_UPDATE_INTERVAL 30000 // 30 Seconds

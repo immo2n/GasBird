@@ -551,6 +551,19 @@ void handleOperational() {
     return;
   }
 
+  bool gasAlarm = currentSensorReading > GAS_ALARM_THRESHOLD;
+  static bool wasAlarming = false;
+
+  // On the rising edge of a gas alarm, send immediately regardless of interval
+  if (gasAlarm && !wasAlarming) {
+    Serial.println(F("Gas alarm! Sending data immediately..."));
+    lastCloudSync = millis();
+    IoTSender::sendSensorDataNonBlocking(DEVICE_TAG, batteryPercentage,
+                                         bluetoothON);
+    lastCloudSyncSuccess = millis();
+  }
+  wasAlarming = gasAlarm;
+
   if (millis() - lastCloudSync > API_UPDATE_INTERVAL) {
     lastCloudSync = millis();
     Serial.println(F("Sending data..."));
