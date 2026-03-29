@@ -402,6 +402,9 @@ void loop() {
 static bool wifiRequested = false;
 static unsigned long wifiRequestTime = 0;
 static unsigned long lastWifiRetryAttempt = 0;
+static bool wifiRetryInProgress = false;
+static unsigned long wifiRetryStartedAt = 0;
+static unsigned long wifiRetrySessionStartedAt = 0;
 
 bool startBluetoothOnBootstrap() {
   if (currentState == BT_MODE)
@@ -471,18 +474,36 @@ void handleBluetooth() {
   // Periodically retry WiFi connection in BT mode (every 10 seconds)
   if (WiFi.status() != WL_CONNECTED &&
       prefs.getBool(WIFI_HAS_CREDS_KEY, false)) {
-    if (now - lastWifiRetryAttempt >= 10000) {
-      lastWifiRetryAttempt = now;
+    if (wifiRetryInProgress) {
+      if (now - wifiRetryStartedAt >= WIFI_TIMEOUT) {
+        Serial.println(F("WiFi retry timed out, will retry later"));
+        WiFi.disconnect(true);
+        wifiRetryInProgress = false;
+        lastWifiRetryAttempt = now;
 
+        if (wifiRetrySessionStartedAt > 0 &&
+            now - wifiRetrySessionStartedAt >= 15UL * 60UL * 1000UL) {
+          Serial.println(F("WiFi retry exceeded 15 min — restarting"));
+          delay(100);
+          ESP.restart();
+        }
+      }
+    } else if (now - lastWifiRetryAttempt >= 10000) {
       String ssid = prefs.getString(WIFI_SSID_KEY, "");
       String pass = prefs.getString(WIFI_PASS_KEY, "");
 
       if (ssid.length() > 0) {
         Serial.println(F("Retrying WiFi from Bluetooth mode..."));
         connectWiFi(ssid, pass);
+        wifiRetryInProgress = true;
+        wifiRetryStartedAt = now;
+        if (wifiRetrySessionStartedAt == 0)
+          wifiRetrySessionStartedAt = now;
       }
     }
   } else if (WiFi.status() == WL_CONNECTED) {
+    wifiRetryInProgress = false;
+    wifiRetrySessionStartedAt = 0;
     // WiFi came back while in BT mode: transition back to operational WiFi mode
     Serial.println(F("WiFi reconnected while in Bluetooth mode"));
     setUiVariable(UiVariable::Wifi, true);
