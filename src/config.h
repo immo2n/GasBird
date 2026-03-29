@@ -7,7 +7,7 @@
 
 // Device Information
 #define DEVICE_NAME "GasBird"
-#define FIRMWARE_VERSION "1.1.3"
+#define FIRMWARE_VERSION "1.1.4"
 #define BLUETOOTH_DEVICE_NAME "GasBird"
 #define DEVICE_TAG "Bird01"
 #define GASBIRD_API "https://gasbird.vercel.app/api/iot-data"

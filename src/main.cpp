@@ -14,6 +14,7 @@
 #include "display/oled.h"
 #include "display/ui/ui.h"
 #include "pins/pins.h"
+#include "ota/ota.h"
 #include "sender/iot_sender.h"
 #include "sensor/sensor.h"
 
@@ -33,6 +34,7 @@ State currentState = INIT;
 
 static unsigned long lastCloudSync = 0;
 static unsigned long lastCloudSyncSuccess = -1;
+static unsigned long lastOtaCheck = 0;
 
 // LED status state
 static bool blueFlashActive = false;
@@ -305,6 +307,13 @@ void setup() {
   IoTSender::begin(GASBIRD_API);
   IoTSender::setStatusCallback(onCloudStatus);
 
+  // Initialize OTA manager
+  OtaManager::begin(OTA_MANIFEST_URL, FIRMWARE_VERSION);
+  OtaManager::setStatusCallback([](const char *msg) {
+    bottomMessage = String(msg);
+    needsRedraw = true;
+  });
+
   // Initialize battery
   int adc = analogRead(BATTERY_ADC_PIN);
   batteryPercentage = (int)Battery::percentage(adc);
@@ -343,6 +352,14 @@ void loop() {
   }
 
   /* Display Operations */
+  if (OtaManager::isUpdating()) {
+    if (currentMillis - lastDisplayUpdate >= DISPLAY_DELAY_MS) {
+      lastDisplayUpdate = currentMillis;
+      UI::drawOtaScreen(OtaManager::getProgress(), OtaManager::getStatus());
+    }
+    return;
+  }
+
   if (displayActive && needsRedraw &&
       (currentMillis - lastDisplayUpdate >= DISPLAY_DELAY_MS)) {
     lastDisplayUpdate = currentMillis;
@@ -431,6 +448,7 @@ bool bootstrapNetwork() {
       Serial.println(F("Wifi Connected"));
       wifiGreenOn = true;
       wifiGreenOnSince = now;
+      OtaManager::checkAndUpdateAsync();
       return true;
     } else {
       if (now - wifiRequestTime >= WIFI_TIMEOUT) {
@@ -591,5 +609,10 @@ void handleOperational() {
     IoTSender::sendSensorDataNonBlocking(DEVICE_TAG, batteryPercentage,
                                          bluetoothON);
     lastCloudSyncSuccess = millis();
+  }
+
+  if (millis() - lastOtaCheck >= OTA_CHECK_INTERVAL) {
+    lastOtaCheck = millis();
+    OtaManager::checkAndUpdateAsync();
   }
 }

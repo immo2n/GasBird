@@ -78,14 +78,14 @@ bool IoTSender::sendSensorDataInternal(const char *deviceTag, int batteryPercent
 
     http.addHeader("Content-Type", "application/json");
 
-    StaticJsonDocument<512> doc;
+    JsonDocument doc;
 
     doc["deviceId"] = deviceTag;
 
-    JsonObject sensors = doc.createNestedObject("sensors");
+    JsonObject sensors = doc["sensors"].to<JsonObject>();
     sensors["gasLevel"] = GasSensor::readRaw();
 
-    JsonObject system = doc.createNestedObject("system");
+    JsonObject system = doc["system"].to<JsonObject>();
     system["batteryPercent"] = batteryPercent;
     system["wifiSsid"] = WiFi.SSID();
     system["wifiRssi"] = WiFi.RSSI();
@@ -93,6 +93,7 @@ bool IoTSender::sendSensorDataInternal(const char *deviceTag, int batteryPercent
     system["bluetoothOn"] = bluetoothOn;
     system["hostname"] = WiFi.getHostname();
     system["ip"] = WiFi.localIP().toString();
+    system["firmwareVersion"] = FIRMWARE_VERSION;
 
     String payload;
     serializeJson(doc, payload);

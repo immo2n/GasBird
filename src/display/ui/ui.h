@@ -11,6 +11,7 @@ public:
     static void drawCloudLastSynced(long miliSeconds);
     static void drawBottomMessage(String message);
     static void drawBootScreen();
+    static void drawOtaScreen(int progress, const char *status);
 };
 
 #endif

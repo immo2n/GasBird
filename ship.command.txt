@@ -1,0 +1,1 @@
+python3 src/ota/encrypt_firmware.py 1.0.1 -o gasbird-1.0.1.bin.enc

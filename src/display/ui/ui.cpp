@@ -81,6 +81,39 @@ void UI::drawBottomMessage(String message)
     display.print(message);
 }
 
+void UI::drawOtaScreen(int progress, const char *status) {
+    display.clearDisplay();
+
+    // Title
+    display.setTextSize(2);
+    const char *title = "OTA Update";
+    int16_t x1, y1;
+    uint16_t w, h;
+    display.getTextBounds(title, 0, 0, &x1, &y1, &w, &h);
+    display.setCursor((128 - w) / 2, 0);
+    display.print(title);
+
+    // Progress bar (x=4, y=22, width=120, height=10)
+    display.drawRect(4, 22, 120, 10, WHITE);
+    int fill = (int)((progress / 100.0f) * 116);
+    if (fill > 0)
+        display.fillRect(6, 24, fill, 6, WHITE);
+
+    // Percentage
+    display.setTextSize(1);
+    String pct = String(progress) + "%";
+    display.getTextBounds(pct, 0, 0, &x1, &y1, &w, &h);
+    display.setCursor((128 - w) / 2, 34);
+    display.print(pct);
+
+    // Status
+    display.getTextBounds(status, 0, 0, &x1, &y1, &w, &h);
+    display.setCursor((128 - w) / 2, 52);
+    display.print(status);
+
+    display.display();
+}
+
 void UI::drawBootScreen()
 {
     display.clearDisplay();
